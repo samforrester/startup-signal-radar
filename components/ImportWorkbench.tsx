@@ -76,12 +76,13 @@ export function ImportWorkbench() {
     setAnimDone(false);
     setEnriching(true);
 
-    const companies = parseCompanyList(raw);
     try {
+      // Send the raw paste: the server extracts real company names with AI
+      // (LinkedIn UI noise gets dropped), then enriches them.
       const res = await fetch("/api/import/enrich", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ companies }),
+        body: JSON.stringify({ raw }),
       });
       if (!res.ok) throw new Error(`enrich returned ${res.status}`);
       const data = (await res.json()) as {
@@ -92,7 +93,7 @@ export function ImportWorkbench() {
       setEnrichSource(data.meta.source);
     } catch (error) {
       console.error("server enrichment failed, using local mock", error);
-      setResults(enrichCompanies(companies));
+      setResults(enrichCompanies(parseCompanyList(raw)));
       setEnrichSource("mock");
     }
   }
@@ -189,7 +190,8 @@ export function ImportWorkbench() {
                   </span>
                 )}
                 <span className="text-[11px] text-neutral-600">
-                  {parsedCount} account{parsedCount === 1 ? "" : "s"} detected
+                  ~{parsedCount} candidate row{parsedCount === 1 ? "" : "s"}{" "}
+                  detected
                 </span>
               </div>
               <button

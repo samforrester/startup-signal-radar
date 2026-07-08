@@ -83,10 +83,23 @@ function cleanCompanyName(raw: string): string {
     .join(" ");
 }
 
+/** UI chrome and metadata lines from LinkedIn / Sales Navigator page pastes. */
+const NOISE_LINE =
+  /^(save( to list)?|unsave|crm|about:?|show more|search results|exclude\/out|are these results helpful\??|view current employees|upload csv|load sample list|paste account list|hiring on linkedin|\d+m?\+? results?|\d+ senior leadership hires?|account has (high|moderate|low) buyer intent|\d+)$/i;
+
+const NOISE_PATTERNS = [
+  /\d+\s+employees on linkedin/i,
+  /^add\s.+\sto selection$/i,
+  /show more$/i,
+];
+
 /**
  * Parse a messy pasted list or CSV export (Salesforce / Sales Navigator style).
  * Takes the first non-empty cell of each row as the company, ignores obvious
- * header rows, and dedupes by cleaned name.
+ * header rows and LinkedIn UI noise, and dedupes by cleaned name.
+ *
+ * This is the deterministic fallback; when AI Gateway is connected the server
+ * extracts companies from the raw paste with the model instead.
  */
 export function parseCompanyList(input: string): string[] {
   const HEADER_WORDS =
@@ -97,10 +110,13 @@ export function parseCompanyList(input: string): string[] {
   for (const rawLine of input.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line) continue;
+    if (NOISE_PATTERNS.some((p) => p.test(line))) continue;
     const cells = line.split(/\t|,|;/).map((c) => c.replace(/^"|"$/g, "").trim());
     const first = cells.find((c) => c.length > 0);
     if (!first) continue;
-    if (HEADER_WORDS.test(first)) continue;
+    if (HEADER_WORDS.test(first) || NOISE_LINE.test(first)) continue;
+    // Sentence fragments from descriptions/taglines are not company names.
+    if (first.split(/\s+/).length > 6) continue;
     const cleaned = cleanCompanyName(first);
     if (!cleaned || cleaned.length < 2) continue;
     const key = cleaned.toLowerCase();
