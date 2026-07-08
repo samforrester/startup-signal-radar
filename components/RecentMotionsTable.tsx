@@ -3,7 +3,33 @@ import { EXAMPLE_ACCOUNTS } from "@/lib/accounts";
 import { StatusBadge, toneForStatus } from "./StatusBadge";
 import { Label } from "./ui";
 
-export function RecentMotionsTable() {
+export interface MotionRow {
+  slug: string;
+  name: string;
+  signal: string;
+  firstWedge: string;
+  status: string;
+  owner: string;
+  updated: string;
+}
+
+export function RecentMotionsTable({
+  extraRows = [],
+}: {
+  extraRows?: MotionRow[];
+}) {
+  const exampleRows: MotionRow[] = EXAMPLE_ACCOUNTS.map((a) => ({
+    slug: a.slug,
+    name: a.name,
+    signal: a.signal,
+    firstWedge: a.firstWedge,
+    status: a.status,
+    owner: a.owner,
+    updated: a.updated,
+  }));
+  const seen = new Set(extraRows.map((r) => r.slug));
+  const rows = [...extraRows, ...exampleRows.filter((r) => !seen.has(r.slug))];
+
   return (
     <div className="rounded-xl border border-neutral-800 bg-neutral-950">
       <div className="border-b border-neutral-800 px-5 py-3">
@@ -21,7 +47,7 @@ export function RecentMotionsTable() {
           </tr>
         </thead>
         <tbody>
-          {EXAMPLE_ACCOUNTS.map((row) => (
+          {rows.map((row) => (
             <tr
               key={row.slug}
               className="border-b border-neutral-800/70 transition-colors last:border-b-0 hover:bg-neutral-900/50"

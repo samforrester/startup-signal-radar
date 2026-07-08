@@ -1,7 +1,10 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { AccountWorkspace } from "@/components/AccountWorkspace";
-import { getAccount } from "@/lib/accounts";
+import { CARDBOARD, getAccount } from "@/lib/accounts";
+import { getMotionDoc } from "@/lib/db";
+
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
@@ -19,11 +22,22 @@ export default async function AccountPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const account = getAccount(slug);
+
+  if (slug === "cardboard") {
+    return (
+      <Suspense>
+        <AccountWorkspace account={{ ...CARDBOARD, source: "seed" }} />
+      </Suspense>
+    );
+  }
+
+  // Prefer the persisted AI-generated motion from Neon when available.
+  const doc = await getMotionDoc(slug);
+  const account = doc?.account ?? getAccount(slug);
 
   return (
     <Suspense>
-      <AccountWorkspace account={account} />
+      <AccountWorkspace account={account} motion={doc?.motion ?? null} />
     </Suspense>
   );
 }

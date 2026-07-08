@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { RefreshCw } from "lucide-react";
+import { ExternalLink, RefreshCw } from "lucide-react";
 import type { Account } from "@/lib/accounts";
-import { generateMotion } from "@/lib/motion";
+import type { MotionDoc } from "@/lib/db";
+import { generateMotion, type Motion } from "@/lib/motion";
 import { STACK_USED } from "@/lib/stack";
 import { AccountHeader } from "./AccountHeader";
 import { AccountSnapshot } from "./AccountSnapshot";
@@ -18,6 +19,7 @@ import { ProgressSteps } from "./ProgressSteps";
 import { ScoreCard } from "./ScoreCard";
 import { SignalCard } from "./SignalCard";
 import { StackUsed } from "./StackUsed";
+import { StatusBadge } from "./StatusBadge";
 import { WedgeCard } from "./WedgeCard";
 import { Card, CardTitle, Label } from "./ui";
 
@@ -35,7 +37,13 @@ type TabId = (typeof TABS)[number]["id"];
 
 const OUTREACH_TABS = ["Email", "LinkedIn", "Follow-up"] as const;
 
-export function AccountWorkspace({ account }: { account: Account }) {
+export function AccountWorkspace({
+  account: serverAccount,
+  motion: serverMotion = null,
+}: {
+  account: Account;
+  motion?: Motion | null;
+}) {
   const searchParams = useSearchParams();
   const initialTab = (searchParams.get("tab") as TabId) || "overview";
   const [tab, setTab] = useState<TabId>(
@@ -44,8 +52,61 @@ export function AccountWorkspace({ account }: { account: Account }) {
   const [outreachTab, setOutreachTab] =
     useState<(typeof OUTREACH_TABS)[number]>("Email");
   const [regenerating, setRegenerating] = useState(false);
+  const [override, setOverride] = useState<MotionDoc | null>(null);
 
-  const motion = generateMotion(account);
+  // When the server had no persisted copy (e.g. no database connected), the
+  // generate flow stashes the AI result in sessionStorage for this session.
+  useEffect(() => {
+    if (serverAccount.source === "seed" || serverAccount.source === "ai") return;
+    try {
+      const raw = sessionStorage.getItem(`radar:motion:${serverAccount.slug}`);
+      if (raw) setOverride(JSON.parse(raw) as MotionDoc);
+    } catch {
+      // Ignore malformed session data.
+    }
+  }, [serverAccount.slug, serverAccount.source]);
+
+  const account = override?.account ?? serverAccount;
+  const motion: Motion =
+    override?.motion ?? serverMotion ?? generateMotion(account);
+
+  async function handleRegenerate() {
+    if (regenerating) return;
+    setRegenerating(true);
+    try {
+      const res = await fetch("/api/motion/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          companyUrl: account.website,
+          founderSignal: account.founderSignal,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { doc: MotionDoc };
+        if (data.doc.account.slug === account.slug) {
+          setOverride(data.doc);
+          try {
+            sessionStorage.setItem(
+              `radar:motion:${account.slug}`,
+              JSON.stringify(data.doc),
+            );
+          } catch {
+            // Best-effort cache only.
+          }
+        }
+      }
+    } catch (error) {
+      console.error("regenerate failed", error);
+    }
+  }
+
+  const generationSource =
+    account.source === "ai"
+      ? "AI Gateway"
+      : account.source === "seed"
+        ? "Seeded fixture"
+        : "Deterministic mock";
 
   return (
     <div>
@@ -68,7 +129,7 @@ export function AccountWorkspace({ account }: { account: Account }) {
           ))}
         </nav>
         <button
-          onClick={() => setRegenerating(true)}
+          onClick={handleRegenerate}
           className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-neutral-800 bg-neutral-950 px-2.5 text-[11px] font-medium text-neutral-300 transition-colors hover:border-neutral-700 hover:text-neutral-100"
         >
           <RefreshCw
@@ -214,7 +275,9 @@ export function AccountWorkspace({ account }: { account: Account }) {
               </div>
             )}
 
-            {tab === "handoff" && <AEHandoff account={account} />}
+            {tab === "handoff" && (
+              <AEHandoff account={account} handoffText={motion.handoff} />
+            )}
 
             {tab === "stack" && (
               <div className="space-y-4">
@@ -245,6 +308,28 @@ export function AccountWorkspace({ account }: { account: Account }) {
           </div>
 
           <aside className="space-y-4">
+            <Card>
+              <Label className="mb-2">Generation</Label>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] text-neutral-300">Source</span>
+                <StatusBadge
+                  tone={account.source === "ai" ? "success" : "neutral"}
+                >
+                  {generationSource}
+                </StatusBadge>
+              </div>
+              {account.briefUrl && (
+                <a
+                  href={account.briefUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-2.5 flex items-center gap-1.5 text-[12px] text-neutral-400 underline-offset-2 hover:text-neutral-100 hover:underline"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  AE brief stored in Blob
+                </a>
+              )}
+            </Card>
             <ScoreCard account={account} />
             <StackUsed />
           </aside>

@@ -1,11 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpDown,
   ClipboardPaste,
   FileUp,
+  Loader2,
   Sparkles,
   Upload,
 } from "lucide-react";
@@ -51,7 +52,9 @@ export function ImportWorkbench() {
   const [raw, setRaw] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [enriching, setEnriching] = useState(false);
+  const [animDone, setAnimDone] = useState(false);
   const [results, setResults] = useState<EnrichedAccount[] | null>(null);
+  const [enrichSource, setEnrichSource] = useState<"ai" | "mock" | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>("fitScore");
   const [sortDesc, setSortDesc] = useState(true);
 
@@ -66,16 +69,38 @@ export function ImportWorkbench() {
     reader.readAsText(file);
   }
 
-  function handleEnrich() {
-    if (parsedCount === 0) return;
+  async function handleEnrich() {
+    if (parsedCount === 0 || enriching) return;
     setResults(null);
+    setEnrichSource(null);
+    setAnimDone(false);
     setEnriching(true);
+
+    const companies = parseCompanyList(raw);
+    try {
+      const res = await fetch("/api/import/enrich", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ companies }),
+      });
+      if (!res.ok) throw new Error(`enrich returned ${res.status}`);
+      const data = (await res.json()) as {
+        accounts: EnrichedAccount[];
+        meta: { source: "ai" | "mock" };
+      };
+      setResults(data.accounts);
+      setEnrichSource(data.meta.source);
+    } catch (error) {
+      console.error("server enrichment failed, using local mock", error);
+      setResults(enrichCompanies(companies));
+      setEnrichSource("mock");
+    }
   }
 
-  function completeEnrich() {
-    setResults(enrichCompanies(parseCompanyList(raw)));
-    setEnriching(false);
-  }
+  // Hide the progress card only when both the animation and the API are done.
+  useEffect(() => {
+    if (animDone && results) setEnriching(false);
+  }, [animDone, results]);
 
   function setSort(key: SortKey) {
     if (key === sortKey) {
@@ -111,7 +136,7 @@ export function ImportWorkbench() {
           </p>
         </div>
         <StatusBadge tone="warning">
-          Ready for enrichment integration
+          AI Gateway enrichment with mock fallback
         </StatusBadge>
       </div>
 
@@ -187,8 +212,14 @@ export function ImportWorkbench() {
               <ProgressSteps
                 steps={ENRICH_STEPS}
                 durationMs={1800}
-                onComplete={completeEnrich}
+                onComplete={() => setAnimDone(true)}
               />
+              {animDone && !results && (
+                <p className="mt-4 flex items-center gap-2 border-t border-neutral-800 pt-3 text-[12px] text-neutral-500">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Waiting on AI Gateway enrichment…
+                </p>
+              )}
             </Card>
           )}
 
@@ -200,6 +231,15 @@ export function ImportWorkbench() {
                   <span className="text-[11px] text-neutral-600">
                     {sorted.length} enriched
                   </span>
+                  {enrichSource && (
+                    <StatusBadge
+                      tone={enrichSource === "ai" ? "success" : "warning"}
+                    >
+                      {enrichSource === "ai"
+                        ? "AI-enriched via AI Gateway"
+                        : "Deterministic mock"}
+                    </StatusBadge>
+                  )}
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] text-neutral-600">Sort by</span>
@@ -286,8 +326,10 @@ export function ImportWorkbench() {
               <div className="border-t border-neutral-800 px-5 py-2.5">
                 <p className="text-[11px] text-neutral-600">
                   Click any account to open its workspace and generate a full
-                  GTM motion. Enrichment values are deterministic mocks — ready
-                  for enrichment integration.
+                  GTM motion.{" "}
+                  {enrichSource === "ai"
+                    ? "Enriched through AI Gateway — values are best-guess estimates for prioritization."
+                    : "Enrichment values are deterministic mocks — connect AI Gateway for real enrichment."}
                 </p>
               </div>
             </div>

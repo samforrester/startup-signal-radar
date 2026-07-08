@@ -1,15 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight, Loader2, Sparkles } from "lucide-react";
 import { slugFromUrl } from "@/lib/accounts";
+import type { MotionDoc } from "@/lib/db";
 import { ProgressSteps } from "./ProgressSteps";
 import { Card, Label } from "./ui";
 
 const inputClass =
   "w-full rounded-md border border-neutral-800 bg-black px-3 py-2 text-[13px] text-neutral-100 placeholder:text-neutral-600 outline-none transition-colors focus:border-neutral-600";
+
+interface GenerateResponse {
+  doc: MotionDoc;
+  meta: { source: string; engine: string };
+}
 
 export function GenerateForm() {
   const router = useRouter();
@@ -19,18 +25,59 @@ export function GenerateForm() {
   );
   const [notes, setNotes] = useState("");
   const [generating, setGenerating] = useState(false);
+  const [animDone, setAnimDone] = useState(false);
+  const [response, setResponse] = useState<GenerateResponse | null>(null);
+  const requestFailed = useRef(false);
 
-  function handleGenerate() {
-    if (!url.trim()) return;
-    setGenerating(true);
-  }
-
-  function handleComplete() {
-    const target = url.toLowerCase().includes("cardboard")
+  function targetSlug() {
+    return url.toLowerCase().includes("cardboard")
       ? "cardboard"
       : slugFromUrl(url) || "custom";
-    router.push(`/account/${target}`);
   }
+
+  async function handleGenerate() {
+    if (!url.trim() || generating) return;
+    setGenerating(true);
+    setAnimDone(false);
+    setResponse(null);
+    requestFailed.current = false;
+
+    try {
+      const res = await fetch("/api/motion/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ companyUrl: url, founderSignal: signal, notes }),
+      });
+      if (!res.ok) throw new Error(`generate returned ${res.status}`);
+      setResponse((await res.json()) as GenerateResponse);
+    } catch (error) {
+      console.error("generation request failed, falling back to mock route", error);
+      requestFailed.current = true;
+      setResponse(null);
+      setAnimDone((done) => {
+        // If the animation already finished, navigate now.
+        if (done) router.push(`/account/${targetSlug()}`);
+        return done;
+      });
+    }
+  }
+
+  useEffect(() => {
+    if (!animDone) return;
+    if (requestFailed.current) {
+      router.push(`/account/${targetSlug()}`);
+      return;
+    }
+    if (!response) return; // still waiting on the API
+    const slug = response.doc.account.slug;
+    try {
+      sessionStorage.setItem(`radar:motion:${slug}`, JSON.stringify(response.doc));
+    } catch {
+      // Session storage is a nice-to-have; the server may have persisted anyway.
+    }
+    router.push(`/account/${slug}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [animDone, response]);
 
   if (generating) {
     return (
@@ -39,7 +86,13 @@ export function GenerateForm() {
         <h3 className="mb-4 text-sm font-semibold text-neutral-50">
           Building GTM motion for {url.replace(/^https?:\/\//, "")}
         </h3>
-        <ProgressSteps durationMs={1800} onComplete={handleComplete} />
+        <ProgressSteps durationMs={1800} onComplete={() => setAnimDone(true)} />
+        {animDone && !response && !requestFailed.current && (
+          <p className="mt-4 flex items-center gap-2 border-t border-neutral-800 pt-3 text-[12px] text-neutral-500">
+            <Loader2 className="h-3 w-3 animate-spin" />
+            Waiting on AI Gateway generation…
+          </p>
+        )}
       </Card>
     );
   }

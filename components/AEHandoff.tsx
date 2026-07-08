@@ -4,8 +4,14 @@ import { ArrowRightLeft } from "lucide-react";
 import { CopyButton } from "./CopyBlock";
 import { Card, CardTitle, Label } from "./ui";
 
-export function AEHandoff({ account }: { account: Account }) {
-  const handoffText = generateAEHandoff(account);
+export function AEHandoff({
+  account,
+  handoffText: handoffOverride,
+}: {
+  account: Account;
+  handoffText?: string;
+}) {
+  const handoffText = handoffOverride ?? generateAEHandoff(account);
 
   const rows = [
     { label: "Account", value: account.name },

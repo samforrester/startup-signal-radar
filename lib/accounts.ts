@@ -54,6 +54,10 @@ export interface Account {
   scores: AccountScores;
   owner: string;
   updated: string;
+  /** Where this account data came from: seeded fixture, AI generation, or mock fallback. */
+  source?: "seed" | "ai" | "mock";
+  /** Public URL of the exported AE brief in Vercel Blob, when stored. */
+  briefUrl?: string;
 }
 
 export const CARDBOARD: Account = {

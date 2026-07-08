@@ -1,10 +1,27 @@
 import Link from "next/link";
 import { Upload } from "lucide-react";
 import { GenerateForm } from "@/components/GenerateForm";
-import { RecentMotionsTable } from "@/components/RecentMotionsTable";
+import {
+  RecentMotionsTable,
+  type MotionRow,
+} from "@/components/RecentMotionsTable";
 import { Card, Label } from "@/components/ui";
+import { listRecentMotions } from "@/lib/db";
 
-export default function HomePage() {
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  const recent = await listRecentMotions(8);
+  const extraRows: MotionRow[] = recent.map((r) => ({
+    slug: r.slug,
+    name: r.name,
+    signal: r.signal,
+    firstWedge: r.firstWedge,
+    status: r.status,
+    owner: "Sam",
+    updated: new Date(r.updatedAt).toLocaleDateString(),
+  }));
+
   return (
     <div className="mx-auto max-w-5xl px-6 py-8">
       <div className="mb-8">
@@ -22,7 +39,7 @@ export default function HomePage() {
       <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
         <div className="space-y-6">
           <GenerateForm />
-          <RecentMotionsTable />
+          <RecentMotionsTable extraRows={extraRows} />
         </div>
 
         <div className="space-y-4">
